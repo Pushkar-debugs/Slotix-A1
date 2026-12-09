@@ -36,6 +36,7 @@ import { AppRole, UserProfile } from '../types/slotix';
 import { ActionButton, SlotixLogo } from './ui/SlotixUI';
 import { useToast } from './Toast';
 import { CommandPalette, PaletteDestination } from './CommandPalette';
+import { useDemoSimulation } from '../context/DemoSimulationContext';
 
 export type ShellNavId =
   | 'book_parking'
@@ -134,6 +135,7 @@ export function AppShell({
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const { enabled: demoEnabled, toggle: toggleDemoSimulation } = useDemoSimulation();
   const { notify } = useToast();
 
   // Ctrl+K / ⌘K opens the quick switcher from anywhere in the shell.
@@ -905,6 +907,26 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={toggleDemoSimulation}
+              aria-pressed={demoEnabled}
+              aria-label="Toggle demo simulation"
+              title="Demo simulation: emits sample FastALPR reads so a live demo never shows an empty feed."
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 sm:py-1.5 text-[11px] font-medium slotix-transition cursor-pointer ${
+                demoEnabled
+                  ? 'border-[#1CD4C6]/40 bg-[#1CD4C6]/10 text-[#1CD4C6]'
+                  : 'border-[#222A2E] bg-[#111A1E] text-[#8B9BA3] hover:text-[#F2F6F8]'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  demoEnabled ? 'bg-[#1CD4C6] slotix-live-dot' : 'bg-[#5C6D75]'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline">{demoEnabled ? 'Demo ON' : 'Demo'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}

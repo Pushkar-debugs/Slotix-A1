@@ -171,7 +171,19 @@ export function AnprActivityPanel({ onOpenSection }: { onOpenSection?: () => voi
       if (!firstLoad && added.length > 0) {
         setFreshIds(added.map((event) => event.id));
         const newest = added[0];
-        notify(`New plate detected: ${newest.plateText || 'unknown'}`, 'success');
+        if (newest.matchStatus === 'session_open') {
+          notify(
+            `${newest.plateText || 'Vehicle'} matched booking ${newest.matchedBookingRef ?? ''}. Slot marked occupied.`.trim(),
+            'success'
+          );
+        } else if (newest.matchStatus === 'session_closed') {
+          notify(
+            `${newest.plateText || 'Vehicle'} exit matched. Session closed and slot released.`,
+            'success'
+          );
+        } else {
+          notify(`New plate detected: ${newest.plateText || 'unknown'}`, 'success');
+        }
         window.setTimeout(() => setFreshIds([]), 3_000);
       }
     }

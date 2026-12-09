@@ -587,17 +587,40 @@ export function UserWorkspace({
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-[#DCE6E9]">Active Parking Sessions</h2>
               {activeBookings.length === 0 ? (
-                <div className="rounded-xl bg-[#111A1E] border border-[#222A2E] p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-medium text-[#DCE6E9]">No active parking session</p>
-                    <p className="text-xs text-[#8B9BA3] mt-0.5">
-                      Confirm entry on an upcoming reservation or discover a nearby garage on the map.
-                    </p>
+                <div className="flex flex-col items-start justify-between gap-4 rounded-xl border border-white/[0.07] bg-[#111A1E] p-6 sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-4">
+                    <svg
+                      viewBox="0 0 72 48"
+                      className="h-12 w-[72px] shrink-0 text-[#1CD4C6]/45"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.25"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="1" y="1" width="70" height="46" rx="4" />
+                      <path d="M14 33h44" strokeDasharray="3 3" opacity="0.6" />
+                      <path d="M20 33V24l4-7h24l4 7v9" />
+                      <path d="M20 33h-2v-4h4M52 33h2v-4h-4" />
+                      <circle cx="26" cy="33" r="2.4" />
+                      <circle cx="46" cy="33" r="2.4" />
+                      <path d="M24 24h24" opacity="0.6" />
+                    </svg>
+                    <div>
+                      <p className="text-sm font-medium text-[#DCE6E9]">
+                        No active parking session
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#8B9BA3]">
+                        Confirm entry on an upcoming reservation or discover a nearby garage on
+                        the map.
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={onOpenDiscovery}
-                    className="rounded-lg bg-[#15B8AB] hover:bg-[#1CD4C6] px-4 py-2 text-xs font-bold text-[#0B1215] whitespace-nowrap cursor-pointer"
+                    className="whitespace-nowrap rounded-lg bg-[#1CD4C6] px-4 py-2 text-xs font-bold text-[#062421] hover:brightness-110 cursor-pointer"
                   >
                     Discover Parking
                   </button>

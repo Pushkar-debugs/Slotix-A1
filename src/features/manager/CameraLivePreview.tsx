@@ -1,6 +1,9 @@
 import React from 'react';
-import { AlertTriangle, Play, RefreshCw, Square, Video } from 'lucide-react';
+import { motion } from 'motion/react';
+import { AlertTriangle, Play, RefreshCw, ScanLine, Square, Video } from 'lucide-react';
 import { apiBlobWithError, apiRequest } from '../../services/api';
+import { PipelineHealthBadge, type PipelineSyncState } from '../../components/PipelineHealthBadge';
+import { useAuth } from '../../context/AuthContext';
 
 type Phase = 'idle' | 'connecting' | 'live' | 'error' | 'unavailable' | 'stopped';
 
@@ -41,11 +44,26 @@ export function CameraLivePreview({
   cameraId,
   cameraName,
   enabled,
+  demo,
+  onEnableDemo,
 }: {
   cameraId: number;
   cameraName: string;
   enabled: boolean;
+  /** Offers the offline-safe demo feed when no stream can start. */
+  onEnableDemo?: () => void;
+  /** Demo simulation telemetry. When active it fills an unreachable feed. */
+  demo?: {
+    active: boolean;
+    plate: string | null;
+    confidence: number | null;
+    fps: number;
+    latencyMs: number;
+    sync: PipelineSyncState;
+  };
 }) {
+  const { loading: authLoading } = useAuth();
+  const [viewMode, setViewMode] = React.useState<'raw' | 'opencv'>('raw');
   const [phase, setPhase] = React.useState<Phase>('idle');
   const [capability, setCapability] = React.useState<LiveCapability | null>(null);
   const [error, setError] = React.useState<string>('');
@@ -182,6 +200,9 @@ export function CameraLivePreview({
   }, [startVideo]);
 
   const start = React.useCallback(async () => {
+    // Wait for the session to hydrate: a stream ticket requested before the
+    // auth token exists answers 401 and flashes "Unauthorized" in the preview.
+    if (authLoading) return;
     setPhase('connecting');
     setError('');
     setLatencyMs(null);
@@ -234,9 +255,10 @@ export function CameraLivePreview({
       setPhase('error');
       setError(err instanceof Error ? err.message : 'Unable to start the camera preview.');
     }
-  }, [cameraId, pollSnapshot, startStream, startVideo]);
+  }, [authLoading, cameraId, pollSnapshot, startStream, startVideo]);
 
-  // Reset and start automatically when a camera is selected.
+  // Reset and start automatically when a camera is selected, but only after
+  // auth/session hydration so the first stream ticket is authenticated.
   React.useEffect(() => {
     setCapability(null);
     setError('');
@@ -244,9 +266,10 @@ export function CameraLivePreview({
     setStreamFps(null);
     setVideoSrc(null);
     setPhase('idle');
+    if (authLoading) return () => teardown();
     void start();
     return () => teardown();
-  }, [cameraId, start, teardown]);
+  }, [authLoading, cameraId, start, teardown]);
 
   const handleStreamLoad = React.useCallback(() => {
     liveRef.current = true;
@@ -319,44 +342,93 @@ export function CameraLivePreview({
 
   const isRunning = phase === 'connecting' || phase === 'live';
   const hasPicture = Boolean(streamUrl) || Boolean(frameUrl) || Boolean(videoSrc);
+  const demoActive = Boolean(demo?.active);
   const badgeLabel = videoSrc
     ? 'LIVE · VIDEO'
     : streamUrl
       ? `MJPEG · ${streamFps ?? 20} FPS`
       : 'LIVE · SNAPSHOT';
+  const pipelineFps = demoActive
+    ? demo?.fps ?? 0
+    : streamUrl
+      ? measuredPlaybackFps ?? streamFps ?? 0
+      : fps > 0
+        ? Math.max(1, Math.round(fps / 5))
+        : null;
+  const pipelineLatency = demoActive ? demo?.latencyMs ?? null : latencyMs;
+  const pipelineSync: PipelineSyncState = demoActive
+    ? demo?.sync ?? 'synced'
+    : phase === 'live'
+      ? 'synced'
+      : phase === 'error'
+        ? 'degraded'
+        : 'offline';
+  const overlayPlate = demoActive ? demo?.plate ?? null : null;
+  const overlayConfidence = demoActive ? demo?.confidence ?? null : null;
 
   return (
     <div className="space-y-3">
       <div className="obs-viewfinder aspect-video">
-        {videoSrc ? (
-          <video
-            key={videoSrc}
-            src={videoSrc}
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="h-full w-full object-contain"
-            onLoadedData={handleStreamLoad}
-            onError={handleVideoError}
-          />
-        ) : (
-          (streamUrl || frameUrl) && (
-            <img
-              src={(streamUrl ?? frameUrl) as string}
-              alt={`Live frame from ${cameraName}`}
+        <div
+          className="absolute inset-0"
+          style={{
+            filter:
+              viewMode === 'opencv'
+                ? 'grayscale(1) contrast(1.45) brightness(0.82)'
+                : undefined,
+          }}
+        >
+          {videoSrc ? (
+            <video
+              key={videoSrc}
+              src={videoSrc}
+              autoPlay
+              loop
+              muted
+              playsInline
               className="h-full w-full object-contain"
-              onLoad={handleStreamLoad}
-              onError={handleStreamError}
+              onLoadedData={handleStreamLoad}
+              onError={handleVideoError}
             />
-          )
+          ) : (
+            (streamUrl || frameUrl) && (
+              <img
+                src={(streamUrl ?? frameUrl) as string}
+                alt={`Live frame from ${cameraName}`}
+                className="h-full w-full object-contain"
+                onLoad={handleStreamLoad}
+                onError={handleStreamError}
+              />
+            )
+          )}
+        </div>
+
+        {/* Demo scene keeps the 16:9 frame alive when no stream is reachable. */}
+        {demoActive && !hasPicture && (
+          <div className="absolute inset-0 overflow-hidden bg-[radial-gradient(circle_at_50%_35%,#162228_0%,#0B1215_72%)]">
+            <span className="absolute inset-y-0 left-[28%] w-px bg-white/[0.04]" aria-hidden="true" />
+            <span className="absolute inset-y-0 right-[28%] w-px bg-white/[0.04]" aria-hidden="true" />
+            <span className="absolute inset-x-0 top-[46%] h-px bg-white/[0.06]" aria-hidden="true" />
+            <motion.span
+              aria-hidden="true"
+              className="absolute top-[52%] h-[26px] w-[64px] rounded-[3px] border border-white/[0.10] bg-[#1C2A31]"
+              initial={{ left: '8%' }}
+              animate={{ left: '74%' }}
+              transition={{ duration: 5.2, repeat: Infinity, repeatDelay: 0.6, ease: 'linear' }}
+            />
+            <span className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[8.5px] uppercase tracking-[0.22em] text-[#5C6D75]">
+              Demo simulation · OpenCV pipeline
+            </span>
+          </div>
         )}
 
-        {!isRunning && !hasPicture && (
+        {!isRunning && !hasPicture && !demoActive && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-5 text-center">
             <Video className="h-8 w-8 text-[#32383B]" />
             <p className="text-[11px] font-medium text-[#B7C4C9]">
-              {phase === 'unavailable'
+              {authLoading
+                ? 'Restoring your session…'
+                : phase === 'unavailable'
                 ? 'Streaming not configured'
                 : phase === 'error'
                   ? 'No video available'
@@ -367,6 +439,15 @@ export function CameraLivePreview({
                 Camera scanning is disabled. Enable it to capture ANPR frames.
               </p>
             )}
+            {!demoActive && onEnableDemo && (phase === 'error' || phase === 'unavailable') && (
+              <button
+                type="button"
+                onClick={onEnableDemo}
+                className="slotix-press mt-1 inline-flex items-center gap-1.5 rounded-lg border border-[#1CD4C6]/40 bg-[#1CD4C6]/10 px-2.5 py-1.5 text-[10px] font-semibold text-[#1CD4C6] hover:bg-[#1CD4C6]/[0.16] cursor-pointer"
+              >
+                <ScanLine className="h-3 w-3" /> Use demo feed
+              </button>
+            )}
           </div>
         )}
 
@@ -375,36 +456,92 @@ export function CameraLivePreview({
         <span className="obs-reticle obs-reticle--tr" aria-hidden="true" />
         <span className="obs-reticle obs-reticle--bl" aria-hidden="true" />
         <span className="obs-reticle obs-reticle--br" aria-hidden="true" />
-        {phase === 'live' && <span className="obs-scanline" aria-hidden="true" />}
+        {(phase === 'live' || demoActive) && (
+          <span className="obs-scanline" aria-hidden="true" />
+        )}
 
-        {isRunning && (
+        {/* OpenCV processed overlay: deskew/threshold frame with a plate ROI. */}
+        {viewMode === 'opencv' && (hasPicture || demoActive) && (
+          <>
+            <motion.div
+              key={overlayPlate ?? 'roi'}
+              initial={{ opacity: 0, scale: 0.985 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-none absolute z-20"
+              style={{ left: '24%', top: '34%', width: '52%', height: '30%' }}
+            >
+              <span className="absolute left-0 top-0 h-4 w-4 border-l-2 border-t-2 border-[#1CD4C6]" />
+              <span className="absolute right-0 top-0 h-4 w-4 border-r-2 border-t-2 border-[#1CD4C6]" />
+              <span className="absolute bottom-0 left-0 h-4 w-4 border-b-2 border-l-2 border-[#1CD4C6]" />
+              <span className="absolute bottom-0 right-0 h-4 w-4 border-b-2 border-r-2 border-[#1CD4C6]" />
+              <span className="obs-mono absolute -top-[22px] left-0 rounded border border-[#1CD4C6]/40 bg-[#0B1215]/90 px-1.5 py-0.5 text-[9px] font-bold text-[#1CD4C6]">
+                {overlayPlate ?? 'PLATE ROI'}
+                {overlayConfidence !== null ? ` · ${Math.round(overlayConfidence)}%` : ''}
+              </span>
+              <span className="obs-mono absolute -bottom-[18px] right-0 text-[8px] uppercase tracking-[0.14em] text-[#5C6D75]">
+                deskew · threshold
+              </span>
+            </motion.div>
+            <span className="pointer-events-none absolute inset-0 z-10 border border-[#1CD4C6]/15" aria-hidden="true" />
+          </>
+        )}
+
+        {(isRunning || demoActive) && (
           <div className="absolute left-3 top-3 z-30 flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#0B1215]/80 px-2 py-1 backdrop-blur">
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                phase === 'live' ? 'bg-[#1CD4C6] slotix-live-dot' : 'animate-pulse bg-amber-400'
+                phase === 'live' || demoActive
+                  ? 'bg-[#1CD4C6] slotix-live-dot'
+                  : 'animate-pulse bg-amber-400'
               }`}
             />
             <span className="obs-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[#F2F6F8]">
-              {phase === 'live' ? badgeLabel : 'Connecting'}
+              {demoActive ? 'DEMO · LIVE' : phase === 'live' ? badgeLabel : 'Connecting'}
             </span>
           </div>
         )}
 
-        {phase === 'live' && (
-          <div className="absolute right-3 top-3 z-30 rounded-md border border-white/[0.08] bg-[#0B1215]/80 px-2 py-1 font-mono text-[9px] tabular-nums text-[#B7C4C9] backdrop-blur">
-            {videoSrc
-              ? 'FILE · LOOP'
-              : streamUrl
-                ? measuredPlaybackFps != null
-                  ? `MJPEG · ${measuredPlaybackFps} FPS`
-                  : `MJPEG · ${streamFps ?? 25} FPS`
-                : `${latencyMs ?? 0} ms · ~${Math.max(1, Math.round(fps / 5))} FPS`}
-          </div>
+        {(phase === 'live' || demoActive) && (
+          <PipelineHealthBadge
+            fps={pipelineFps}
+            latencyMs={pipelineLatency}
+            sync={pipelineSync}
+            mode={demoActive ? 'demo' : 'live'}
+            className="absolute right-3 top-3 z-30"
+          />
         )}
 
+        {/* Raw RGB / OpenCV processed view switch. */}
+        <div
+          role="group"
+          aria-label="Camera view mode"
+          className="absolute bottom-3 right-3 z-30 inline-flex items-center rounded-md border border-white/[0.08] bg-[#0B1215]/85 p-0.5 backdrop-blur"
+        >
+          {(['raw', 'opencv'] as const).map((mode) => {
+            const active = viewMode === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setViewMode(mode)}
+                aria-pressed={active}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-1 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#1CD4C6]/15 text-[#1CD4C6]'
+                    : 'text-[#8B9BA3] hover:text-[#F2F6F8]'
+                }`}
+              >
+                {mode === 'opencv' && <ScanLine className="h-2.5 w-2.5" />}
+                {mode === 'raw' ? 'Raw RGB' : 'OpenCV'}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Subtle signal meter under the frame. */}
-        {phase === 'live' && (
-          <div className="absolute inset-x-3 bottom-3 z-30 flex items-center gap-2">
+        {(phase === 'live' || demoActive) && (
+          <div className="absolute bottom-3 left-3 right-[186px] z-30 flex items-center gap-2">
             <span className="obs-mono text-[9px] uppercase tracking-[0.08em] text-[#7D8D95]">
               Signal
             </span>
@@ -424,7 +561,7 @@ export function CameraLivePreview({
               />
             </span>
             <span className="obs-mono text-[9px] tabular-nums text-[#7D8D95]">
-              {videoSrc ? '30' : (measuredPlaybackFps ?? streamFps ?? 0)} FPS
+              {demoActive ? demo?.fps ?? 0 : videoSrc ? '30' : (measuredPlaybackFps ?? streamFps ?? 0)} FPS
             </span>
           </div>
         )}

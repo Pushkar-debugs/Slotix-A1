@@ -44,6 +44,8 @@ import {
 import { BookingRecord, CctvEventRecord, LocationSummary } from '../../types/slotix';
 import { PlateBadge } from '../../components/PlateBadge';
 import { AnprActivityPanel } from '../manager/AnprActivityPanel';
+import { RoiPlateStrip } from '../manager/RoiPlateStrip';
+import { useDemoSimulation } from '../../context/DemoSimulationContext';
 import {
   formatCurrency,
   formatCurrencyCompact,
@@ -163,6 +165,28 @@ export function ManagerDashboardPanels({
   const livePendingReviews = livePlateReads.filter(
     (event) => event.reviewStatus === 'pending'
   ).length;
+  const demo = useDemoSimulation();
+  const roiDetections = React.useMemo(
+    () => [
+      ...demo.detections.map((row) => ({
+        id: row.id,
+        plateText: row.plateText,
+        confidence: row.confidence,
+        timestamp: row.timestamp,
+        cameraName: row.cameraName,
+        cropEventId: null,
+      })),
+      ...livePlateReads.slice(0, 12).map((event) => ({
+        id: `event-${event.id}`,
+        plateText: event.plateText ?? '',
+        confidence: event.confidence ?? 0,
+        timestamp: event.eventTimestamp,
+        cameraName: event.cameraName ?? null,
+        cropEventId: event.id,
+      })),
+    ],
+    [demo.detections, livePlateReads]
+  );
   // The server snapshot is a page-load figure; the polled events are newer.
   const pendingReviews = Math.max(summary.pendingCctvReviews, livePendingReviews);
   const occupancyPercent =
@@ -784,6 +808,8 @@ export function ManagerDashboardPanels({
           )}
         </PanelCard>
       </div>
+
+      <RoiPlateStrip detections={roiDetections} />
 
       <AnprActivityPanel onOpenSection={() => onSelectSection('cctv')} />
     </div>

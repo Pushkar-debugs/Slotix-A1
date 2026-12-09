@@ -67,6 +67,9 @@ async function performFetch(
   return fetch(path, {
     method,
     headers,
+    // Keep the same-origin session cookie so an initial request never races
+    // session hydration and fails with a bare 401.
+    credentials: 'include',
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 }

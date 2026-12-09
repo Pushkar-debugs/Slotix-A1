@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   cameras,
@@ -16,6 +16,11 @@ import { type AuthRequest, requireAuth, requireRole } from '../../middleware/aut
 import { createNotification } from '../notify.ts';
 import { getCameraDirection, resolveEventTypeForDirection } from '../anpr/direction.ts';
 import { hasValidStateCode, validateIndianPlate } from '../anpr/plate.ts';
+import {
+  processAnprEntry,
+  processAnprExit,
+  type AutomationOutcome,
+} from '../anpr/entryExitAutomation.ts';
 
 /**
  * Local ANPR worker bridge.
@@ -33,6 +38,12 @@ export const anprWorkerRouter = Router();
 const EVIDENCE_DIR = resolve(process.cwd(), 'uploads', 'anpr');
 const LIVE_FRAME_DIR = resolve(EVIDENCE_DIR, 'live');
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+/**
+ * A parked vehicle keeps the same plate in frame, so the worker re-sends that
+ * read every few seconds. Accept one event per camera and plate per minute so a
+ * stationary car does not flood the events table and the evidence folder.
+ */
+const ANPR_DUPLICATE_COOLDOWN_SEC = 60;
 
 interface WorkerHeartbeat {
   cameraId: number;
@@ -261,6 +272,37 @@ anprWorkerRouter.post('/scans', requireWorkerToken, async (req, res) => {
     const detectedAt = req.body?.detectedAt ? new Date(String(req.body.detectedAt)) : new Date();
     const eventTimestamp = Number.isNaN(detectedAt.getTime()) ? new Date() : detectedAt;
 
+    // Stationary-vehicle guard: skip the write (and the image files) while the
+    // same plate was already accepted from this camera inside the cooldown.
+    const cooldownStart = new Date(
+      eventTimestamp.getTime() - ANPR_DUPLICATE_COOLDOWN_SEC * 1000
+    );
+    const recentRows = await retryOnConnectionError(() =>
+      db
+        .select({ id: cctvEvents.id })
+        .from(cctvEvents)
+        .where(
+          and(
+            eq(cctvEvents.sourceCameraId, String(camera.id)),
+            eq(cctvEvents.plateText, validation.normalized),
+            gt(cctvEvents.eventTimestamp, cooldownStart)
+          )
+        )
+        .orderBy(desc(cctvEvents.eventTimestamp))
+        .limit(1)
+    );
+    if (recentRows.length > 0) {
+      await db
+        .update(cameras)
+        .set({ status: 'online', lastSeenAt: new Date() })
+        .where(eq(cameras.id, camera.id));
+      return res.status(200).json({
+        deduplicated: true,
+        cooldownSeconds: ANPR_DUPLICATE_COOLDOWN_SEC,
+        existingEventId: recentRows[0].id,
+      });
+    }
+
     const cropBuffer = decodeImage(req.body?.cropImage);
     const frameBuffer = decodeImage(req.body?.frameImage);
     const plateImageRef = cropBuffer ? await saveImage(cropBuffer, 'plate') : '';
@@ -302,6 +344,23 @@ anprWorkerRouter.post('/scans', requireWorkerToken, async (req, res) => {
     }
 
     const event = inserted[0];
+
+    // Match the normalised plate against active bookings and keep the assigned
+    // slot in sync (reserved -> occupied on entry, occupied -> available on exit).
+    let automation: AutomationOutcome | null = null;
+    if (eventType === 'vehicle_entry' || eventType === 'vehicle_exit') {
+      try {
+        automation =
+          eventType === 'vehicle_entry'
+            ? await processAnprEntry(validation.normalized, camera.locationId, event.id)
+            : await processAnprExit(validation.normalized, camera.locationId, event.id);
+      } catch (automationError) {
+        console.error(
+          '[ANPR Automation] Booking match failed:',
+          automationError instanceof Error ? automationError.message : 'unknown'
+        );
+      }
+    }
 
     // Notify the managers of this facility (admins as a fallback).
     const managerRows = await db
@@ -361,6 +420,7 @@ anprWorkerRouter.post('/scans', requireWorkerToken, async (req, res) => {
         eventType: event.eventType,
         eventTimestamp: event.eventTimestamp,
       },
+      automation,
       notified: recipients.length,
     });
   } catch (error) {

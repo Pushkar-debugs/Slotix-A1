@@ -278,6 +278,75 @@ managerRouter.patch('/slots/:slotId', async (req: AuthRequest, res) => {
   }
 });
 
+// 2b. Manual gate override. No barrier hardware is wired in this build, so the
+// operator action is recorded as an audited event with the facility scope.
+const gateOverrideSchema = z.object({
+  locationId: z.number().int().positive(),
+  reason: z.string().trim().max(240).optional().default(''),
+});
+
+managerRouter.post('/gates/:action', async (req: AuthRequest, res) => {
+  const action = String(req.params.action || '').toLowerCase();
+  if (action !== 'entry' && action !== 'exit') {
+    return res.status(400).json({ error: "Gate action must be 'entry' or 'exit'." });
+  }
+
+  const parsed = gateOverrideSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid gate override payload.' });
+  }
+
+  const { locationId, reason } = parsed.data;
+  if (!assertAssigned(req, locationId)) {
+    return res.status(403).json({
+      error: 'Access denied: you cannot open gates at an unassigned parking facility.',
+    });
+  }
+
+  try {
+    const locationRows = await db
+      .select({ id: parkingLocations.id, code: parkingLocations.code, name: parkingLocations.name })
+      .from(parkingLocations)
+      .where(eq(parkingLocations.id, locationId))
+      .limit(1);
+
+    if (locationRows.length === 0) {
+      return res.status(404).json({ error: 'Parking facility not found.' });
+    }
+
+    const location = locationRows[0];
+    const requestedAt = new Date();
+
+    await writeAuditLog({
+      actorProfileId: req.profile!.id,
+      actorEmail: req.profile!.email,
+      actorRole: req.effectiveRole || req.profile!.role,
+      action: 'manager_gate_override',
+      entityType: 'parking_location',
+      entityId: locationId,
+      metadata: {
+        gate: action,
+        locationCode: location.code,
+        locationName: location.name,
+        reason: reason || 'Manual override',
+        requestedAt: requestedAt.toISOString(),
+      },
+    });
+
+    return res.json({
+      ok: true,
+      gate: action,
+      locationId,
+      locationName: location.name,
+      requestedAt: requestedAt.toISOString(),
+      message: `${action === 'entry' ? 'Entry' : 'Exit'} gate override logged.`,
+    });
+  } catch (error) {
+    console.error('POST /api/manager/gates/:action failed:', error);
+    return res.status(500).json({ error: 'Unable to record the gate override.' });
+  }
+});
+
 // 3. Booking & Vehicle Management (strictly assigned locations; NO dispute handling)
 managerRouter.get('/bookings', async (req: AuthRequest, res) => {
   const assignedIds = getAssignedIds(req);

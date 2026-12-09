@@ -37,6 +37,9 @@ import { PlateBadge } from '../../components/PlateBadge';
 import { useToast } from '../../components/Toast';
 import { SkeletonBlock } from '../../components/ui/SlotixUI';
 import { CameraLivePreview } from './CameraLivePreview';
+import { RoiPlateStrip, type RoiDetection } from './RoiPlateStrip';
+import { ManagerGateControls } from './ManagerGateControls';
+import { useDemoSimulation } from '../../context/DemoSimulationContext';
 import {
   AuditLogEntry,
   BookingRecord,
@@ -179,6 +182,15 @@ export function ManagerWorkspace({
   onSelectSection,
 }: ManagerWorkspaceProps) {
   const { notify } = useToast();
+  const {
+    enabled: demoEnabled,
+    detections: demoDetections,
+    latest: demoLatest,
+    metrics: demoMetrics,
+    slotOverrides: demoSlotOverrides,
+    registerSlotCodes,
+    setEnabled: setDemoEnabled,
+  } = useDemoSimulation();
   const section: ManagerSection = activeSection;
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -237,6 +249,16 @@ export function ManagerWorkspace({
   // Camera detail state
   const [selectedCameraId, setSelectedCameraId] = useState<number | null>(null);
   const [inspectedSlot, setInspectedSlot] = useState<ParkingSlot | null>(null);
+
+  // Demo simulation uses the real slot codes so it can flip bays in place.
+  useEffect(() => {
+    registerSlotCodes(slots.map((slot) => slot.slotCode));
+  }, [slots, registerSlotCodes]);
+
+  const displaySlotStatus = (slot: ParkingSlot): string =>
+    demoEnabled && demoSlotOverrides[slot.slotCode]
+      ? demoSlotOverrides[slot.slotCode]
+      : slot.operationalStatus;
   const [selectedCamera, setSelectedCamera] = useState<CameraRecord | null>(null);
   const [latestFrameSuccess, setLatestFrameSuccess] = useState(false);
   // Camera sign-in draft. The API never returns a stored password, so the
@@ -948,12 +970,13 @@ export function ManagerWorkspace({
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                     {zoneSlots.map((slot) => {
+                      const displayStatus = displaySlotStatus(slot);
                       const tone =
-                        slot.operationalStatus === 'available'
+                        displayStatus === 'available'
                           ? { dot: 'bg-[#1CD4C6]', text: 'text-[#1CD4C6]' }
-                          : slot.operationalStatus === 'occupied'
+                          : displayStatus === 'occupied'
                             ? { dot: 'bg-amber-400', text: 'text-amber-300' }
-                            : slot.operationalStatus === 'reserved'
+                            : displayStatus === 'reserved'
                               ? { dot: 'bg-[#8B9BA3]', text: 'text-[#B7C4C9]' }
                               : { dot: 'bg-[#5C6D75]', text: 'text-[#5C6D75]' };
                       return (
@@ -978,7 +1001,7 @@ export function ManagerWorkspace({
                               {slot.vehicleType}
                             </span>
                             <span className={`font-medium capitalize ${tone.text}`}>
-                              {slot.operationalStatus}
+                              {displayStatus}
                             </span>
                           </div>
                         </motion.button>
@@ -1039,6 +1062,20 @@ export function ManagerWorkspace({
                 </div>
               )}
             </form>
+
+            <ManagerGateControls
+              locations={assignedLocations.map((row) => ({
+                id: row.id,
+                name: row.name,
+                code: row.code,
+              }))}
+              defaultLocationId={selectedLocId}
+              onDone={() => {
+                void loadDashboardAndAll();
+                onDataMutated();
+              }}
+            />
+
             <div className="rounded-xl bg-[#111A1E] border border-[#222A2E] overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#222A2E] text-[#8B9BA3]">
@@ -1110,6 +1147,31 @@ export function ManagerWorkspace({
         {/* 4. RTSP CAMERAS & ANPR */}
         {section === 'cctv' && (
           <div className="space-y-6">
+            {/* Live ROI crops from FastALPR; demo detections lead when enabled. */}
+            <RoiPlateStrip
+              detections={[
+                ...demoDetections.map<RoiDetection>((row) => ({
+                  id: row.id,
+                  plateText: row.plateText,
+                  confidence: row.confidence,
+                  timestamp: row.timestamp,
+                  cameraName: row.cameraName,
+                  cropEventId: null,
+                })),
+                ...cctvEvents
+                  .filter((event) => Boolean(event.plateText))
+                  .slice(0, 12)
+                  .map<RoiDetection>((event) => ({
+                    id: `event-${event.id}`,
+                    plateText: event.plateText ?? '',
+                    confidence: event.confidence ?? 0,
+                    timestamp: event.eventTimestamp,
+                    cameraName: event.cameraName ?? event.sourceCameraId,
+                    cropEventId: event.id,
+                  })),
+              ]}
+            />
+
             {/* Camera List + CRUD */}
             <div className="grid lg:grid-cols-3 gap-6">
               {/* Camera List */}
@@ -1406,6 +1468,15 @@ export function ManagerWorkspace({
                         cameraId={selectedCamera.id}
                         cameraName={selectedCamera.name}
                         enabled={selectedCamera.enabled}
+                        demo={{
+                          active: demoEnabled,
+                          plate: demoLatest?.plateText ?? null,
+                          confidence: demoLatest?.confidence ?? null,
+                          fps: demoMetrics.fps,
+                          latencyMs: demoMetrics.latencyMs,
+                          sync: demoMetrics.sync,
+                        }}
+                        onEnableDemo={() => setDemoEnabled(true)}
                       />
 
                       <div className="text-[11px] text-[#8B9BA3] space-y-1">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ShieldCheck } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { DemoSimulationProvider } from './context/DemoSimulationContext';
 import { ToastProvider, useToast } from './components/Toast';
 import { AuthModal } from './components/AuthModal';
 import { AppShell, ShellNavId } from './components/AppShell';
@@ -418,9 +419,11 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ToastProvider>
-        <AuthProvider>
-          <SlotixShell />
-        </AuthProvider>
+        <DemoSimulationProvider>
+          <AuthProvider>
+            <SlotixShell />
+          </AuthProvider>
+        </DemoSimulationProvider>
       </ToastProvider>
     </MotionConfig>
   );
