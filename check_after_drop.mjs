@@ -1,0 +1,16 @@
+import { Client } from "pg";
+const c = new Client({ connectionString: "postgresql://postgres.sixbakjydvxqiawgqiem:s%2CJrXQ336B)h2q*@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres" });
+await c.connect();
+const tbls = await c.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name");
+console.log("Tables now (" + tbls.rowCount + "):");
+for (const r of tbls.rows) console.log("  ", r.table_name);
+const backup = await c.query("SELECT id, email, role FROM _profiles_backup");
+console.log("\n_profiles_backup row(s):", backup.rows.length);
+for (const r of backup.rows) console.log("  ", JSON.stringify(r));
+const profIdType = await c.query("SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='profiles' AND column_name='id'");
+console.log("\nprofiles.id type:", profIdType.rows[0] ? profIdType.rows[0].data_type : "NO COLUMN");
+const locIdType = await c.query("SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='parking_locations' AND column_name='id'");
+console.log("parking_locations.id type:", locIdType.rows[0] ? locIdType.rows[0].data_type : "NO COLUMN");
+const bkIdType = await c.query("SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='bookings' AND column_name='id'");
+console.log("bookings.id type:", bkIdType.rows[0] ? bkIdType.rows[0].data_type : "NO COLUMN");
+await c.end();

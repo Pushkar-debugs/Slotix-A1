@@ -1,0 +1,15 @@
+import { Client } from "pg";
+const c = new Client({ connectionString: "postgresql://postgres.sixbakjydvxqiawgqiem:s%2CJrXQ336B)h2q*@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres" });
+await c.connect();
+const cols = await c.query("SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='local_credentials' ORDER BY ordinal_position");
+console.log("local_credentials columns:");
+for (const r of cols.rows) console.log("  ", r.column_name, r.data_type, r.is_nullable);
+const pk = await c.query("SELECT tc.constraint_name, kcu.column_name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name WHERE tc.table_schema='public' AND tc.table_name='local_credentials' AND tc.constraint_type='PRIMARY KEY'");
+console.log("\nlocal_credentials PK:", pk.rows.length ? pk.rows[0].column_name : "none");
+const fks = await c.query(`SELECT tc.constraint_name, kcu.column_name, ccu.table_name AS references_table, ccu.column_name AS references_column FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name=tc.constraint_name WHERE tc.table_schema='public' AND tc.table_name='local_credentials' AND tc.constraint_type='FOREIGN KEY'`);
+console.log("\nlocal_credentials FKs:");
+for (const r of fks.rows) console.log("  ", r.constraint_name, "->", r.references_table, ".", r.references_column);
+const rows = await c.query("SELECT * FROM local_credentials");
+console.log("\nlocal_credentials row count:", rows.rowCount);
+for (const r of rows.rows) console.log("  ", JSON.stringify(r));
+await c.end();

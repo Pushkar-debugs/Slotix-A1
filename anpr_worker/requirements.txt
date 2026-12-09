@@ -1,0 +1,6 @@
+fast-alpr
+opencv-python-headless
+numpy
+requests
+onnxruntime
+python-dotenv

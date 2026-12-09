@@ -1,0 +1,13 @@
+﻿.env
+.env.*
+.venv/
+node_modules/
+.skills/
+uploads/
+tools/
+dist/
+*.mp4
+*.onnx
+*.exe
+*.zip
+*.log

@@ -1,0 +1,34 @@
+const fs = require('fs');
+const p = 'src/features/admin/AdminWorkspace.tsx';
+let s = fs.readFileSync(p, 'utf8');
+
+const anchor = `                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={resolutionDrafts[r.id] ?? ''}
+                      onChange={(e) =>
+                        setResolutionDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))
+                      }
+                      placeholder="Add admin resolution note..."
+                      className="flex-1 rounded-lg bg-[#202224] border border-[#2C3034] px-3 py-1.5 text-xs text-[#E3E7E8] placeholder:text-[#7C8486]"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyKey === \`sup-${r.id}\`}
+                      onClick={() =>
+                        void handleUpdateSupportReport(
+                          r.id,
+                          r.status,
+                          resolutionDrafts[r.id] || ''
+                        )
+                      }
+                      className="rounded-lg border border-[#353A3F] hover:border-[#16E6C5]/70 px-3 py-1.5 text-xs font-medium text-[#16E6C5] cursor-pointer whitespace-nowrap"
+                    >
+                      Save Note
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}

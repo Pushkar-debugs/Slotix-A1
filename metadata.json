@@ -1,0 +1,6 @@
+{
+  "name": "Slotix AI — Smart Parking Management System",
+  "description": "AI-powered smart parking discovery, real-time Google Maps routing, transaction-safe slot booking, session management, and role-based facility operations.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
