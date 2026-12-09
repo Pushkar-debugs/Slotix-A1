@@ -249,6 +249,11 @@ export function ManagerWorkspace({
   // Camera detail state
   const [selectedCameraId, setSelectedCameraId] = useState<number | null>(null);
   const [inspectedSlot, setInspectedSlot] = useState<ParkingSlot | null>(null);
+  // Slots main canvas filters.
+  const [slotStatusFilter, setSlotStatusFilter] = useState<
+    'all' | 'available' | 'occupied' | 'reserved'
+  >('all');
+  const [slotQuery, setSlotQuery] = useState('');
 
   // Demo simulation uses the real slot codes so it can flip bays in place.
   useEffect(() => {
@@ -424,7 +429,10 @@ export function ManagerWorkspace({
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       void apiRequest<{ events: CctvEventRecord[] }>('/api/cctv-events')
-        .then((res) => setCctvEvents(res.events))
+        .then((res) => {
+          setCctvEvents(res.events);
+          window.dispatchEvent(new CustomEvent('slotix:telemetry-sync'));
+        })
         .catch(() => undefined);
       void apiRequest<{ cameras: WorkerCameraStatus[] }>('/api/anpr/worker/status')
         .then((res) => {
@@ -810,10 +818,33 @@ export function ManagerWorkspace({
     });
   }
 
+  // Demo reads lead the ROI strip so a rehearsal never shows an empty feed.
+  const roiDetections: RoiDetection[] = [
+    ...demoDetections.map<RoiDetection>((row) => ({
+      id: row.id,
+      plateText: row.plateText,
+      confidence: row.confidence,
+      timestamp: row.timestamp,
+      cameraName: row.cameraName,
+      cropEventId: null,
+    })),
+    ...cctvEvents
+      .filter((event) => Boolean(event.plateText))
+      .slice(0, 12)
+      .map<RoiDetection>((event) => ({
+        id: `event-${event.id}`,
+        plateText: event.plateText ?? '',
+        confidence: event.confidence ?? 0,
+        timestamp: event.eventTimestamp,
+        cameraName: event.cameraName ?? event.sourceCameraId,
+        cropEventId: event.id,
+      })),
+  ];
+
   return (
     <div key={section} className="flex-1 flex flex-col min-h-[calc(100vh-57px)] bg-transparent slotix-page-in">
       {/* Main Panel */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+      <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
@@ -957,10 +988,62 @@ export function ManagerWorkspace({
               </form>
             )}
 
+            {/* Filter toolbar: status pills and a quick bay search. */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="Filter bays by status"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#111A1E] p-1"
+              >
+                {(['all', 'available', 'occupied', 'reserved'] as const).map((status) => {
+                  const active = slotStatusFilter === status;
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setSlotStatusFilter(status)}
+                      aria-pressed={active}
+                      className="relative rounded-md px-2.5 py-1.5 text-[11px] font-medium capitalize slotix-press cursor-pointer"
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="slot-status-filter"
+                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                          className="absolute inset-0 rounded-md border border-[#1CD4C6]/30 bg-[#1CD4C6]/10"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className={`relative z-10 ${
+                          active ? 'text-[#1CD4C6]' : 'text-[#8B9BA3]'
+                        }`}
+                      >
+                        {status}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="search"
+                value={slotQuery}
+                onChange={(e) => setSlotQuery(e.target.value)}
+                placeholder="Search bay code…"
+                aria-label="Search bays by code"
+                className="w-full rounded-lg border border-white/[0.07] bg-[#111A1E] px-3 py-2 text-xs text-[#F2F6F8] placeholder:text-[#5C6D75] sm:w-56"
+              />
+            </div>
+
             {zones.map((zone) => {
-              const zoneSlots = slots.filter((s) => s.zoneId === zone.id);
+              const query = slotQuery.trim().toLowerCase();
+              const zoneSlots = slots.filter(
+                (s) =>
+                  s.zoneId === zone.id &&
+                  (slotStatusFilter === 'all' || displaySlotStatus(s) === slotStatusFilter) &&
+                  (!query || s.slotCode.toLowerCase().includes(query))
+              );
               return (
-                <div key={zone.id} className="rounded-xl bg-[#111A1E] border border-[#222A2E] p-5 space-y-4">
+                <div key={zone.id} className="rounded-xl border border-white/[0.07] bg-[#111A1E] p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-white">{zone.name} · {zone.floor}</h2>
                     <span className="text-xs text-[#8B9BA3] tabular-nums">
@@ -968,7 +1051,7 @@ export function ManagerWorkspace({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3">
                     {zoneSlots.map((slot) => {
                       const displayStatus = displaySlotStatus(slot);
                       const tone =
@@ -985,7 +1068,7 @@ export function ManagerWorkspace({
                           type="button"
                           whileTap={{ scale: 0.985 }}
                           onClick={() => setInspectedSlot(slot)}
-                          className="obs-interactive group rounded-lg border border-[#222A2E] bg-[#111A1E] p-3 text-left hover:bg-[#162228] cursor-pointer"
+                          className="obs-interactive group rounded-lg border border-white/[0.07] bg-[#111A1E] p-3 text-left hover:border-white/[0.13] hover:bg-[#162228] cursor-pointer"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="obs-mono text-sm font-bold text-[#F2F6F8]">
@@ -1146,36 +1229,14 @@ export function ManagerWorkspace({
 
         {/* 4. RTSP CAMERAS & ANPR */}
         {section === 'cctv' && (
-          <div className="space-y-6">
-            {/* Live ROI crops from FastALPR; demo detections lead when enabled. */}
-            <RoiPlateStrip
-              detections={[
-                ...demoDetections.map<RoiDetection>((row) => ({
-                  id: row.id,
-                  plateText: row.plateText,
-                  confidence: row.confidence,
-                  timestamp: row.timestamp,
-                  cameraName: row.cameraName,
-                  cropEventId: null,
-                })),
-                ...cctvEvents
-                  .filter((event) => Boolean(event.plateText))
-                  .slice(0, 12)
-                  .map<RoiDetection>((event) => ({
-                    id: `event-${event.id}`,
-                    plateText: event.plateText ?? '',
-                    confidence: event.confidence ?? 0,
-                    timestamp: event.eventTimestamp,
-                    cameraName: event.cameraName ?? event.sourceCameraId,
-                    cropEventId: event.id,
-                  })),
-              ]}
-            />
-
+          <div className="space-y-5">
             {/* Camera List + CRUD */}
-            <div className="grid lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.6fr)] xl:items-start">
               {/* Camera List */}
-              <div className="lg:col-span-2 space-y-4">
+              <div className="min-w-0 space-y-4 xl:order-2">
+                {selectedCamera &&
+                  selectedCamera.sourceType === 'video' &&
+                  selectedCamera.videoOriginalName && <VideoInfoPanel cameraId={selectedCamera.id} />}
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-white flex items-center gap-1.5">
                     <Camera className="w-4 h-4 text-[#1CD4C6]" />
@@ -1445,10 +1506,10 @@ export function ManagerWorkspace({
               </div>
 
               {/* Camera Detail / Recent Scans */}
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4 xl:order-1">
                 {selectedCamera ? (
                   <div className="space-y-4">
-                    <div className="rounded-xl bg-[#111A1E] border border-[#222A2E] p-4 space-y-3">
+                    <div className="rounded-xl border border-white/[0.07] bg-[#111A1E] p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
                           <Camera className="w-4 h-4 text-[#1CD4C6]" />
@@ -1478,6 +1539,9 @@ export function ManagerWorkspace({
                         }}
                         onEnableDemo={() => setDemoEnabled(true)}
                       />
+
+                      {/* ROI crops sit directly under the optical viewport. */}
+                      <RoiPlateStrip detections={roiDetections} />
 
                       <div className="text-[11px] text-[#8B9BA3] space-y-1">
                         <div className="flex justify-between">
@@ -1521,10 +1585,6 @@ export function ManagerWorkspace({
                           </div>
                         )}
                       </div>
-                      {selectedCamera.sourceType === 'video' && selectedCamera.videoOriginalName && (
-                        <VideoInfoPanel cameraId={selectedCamera.id} />
-                      )}
-
                       <div className="rounded-lg border border-[#222A2E] bg-[#111A1E] p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold text-[#DCE6E9]">Camera sign-in</span>

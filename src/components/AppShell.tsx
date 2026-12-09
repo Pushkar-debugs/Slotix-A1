@@ -70,6 +70,28 @@ export type ShellNavId =
 
 type NavGroupId = 'customer' | 'manager' | 'admin';
 
+/** Keeps product acronyms up and the rest of a label in sentence case. */
+const LABEL_ACRONYMS = new Set(['AI', 'ANPR', 'CCTV', 'RTSP', 'QR', 'FPS', 'ID']);
+
+function toSentenceCase(label: string): string {
+  return label
+    .split(' ')
+    .map((word, index) => {
+      const bare = word.replace(/[^A-Za-z]/g, '');
+      if (bare.length > 1 && LABEL_ACRONYMS.has(bare.toUpperCase())) return word;
+      if (index === 0 && bare.length > 1) {
+        return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+      }
+      if (index === 0) return word;
+      return word.toLowerCase();
+    })
+    .join(' ');
+}
+
+function formatClock(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString('en-IN', { hour12: false });
+}
+
 /**
  * A destination is shown to everyone; `lock` explains what would unlock it.
  * Server RBAC is unchanged — a locked entry never sends a request until the
@@ -137,6 +159,14 @@ export function AppShell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { enabled: demoEnabled, toggle: toggleDemoSimulation } = useDemoSimulation();
   const { notify } = useToast();
+  // Timestamp of the last successful telemetry poll, reported by the workspace.
+  const [lastSync, setLastSync] = useState<number | null>(null);
+
+  useEffect(() => {
+    const handler = () => setLastSync(Date.now());
+    window.addEventListener('slotix:telemetry-sync', handler);
+    return () => window.removeEventListener('slotix:telemetry-sync', handler);
+  }, []);
 
   // Ctrl+K / ⌘K opens the quick switcher from anywhere in the shell.
   useEffect(() => {
@@ -420,6 +450,9 @@ export function AppShell({
   );
 
   const currentDest = allDestinations.find((d) => d.id === activeNav) || primaryItems[0];
+  const activeGroupLabel =
+    navGroups.find((group) => group.items.some((item) => item.id === activeNav))?.label ??
+    'Parking';
 
   // Compact mobile bottom bar destinations (4 quick routes + Menu/Sign In)
   const mobileBarDestinations: NavDestination[] = useMemo(() => {
@@ -869,7 +902,7 @@ export function AppShell({
         )}
 
         {/* Consistent Top Header (52px on mobile, 57px on md+) */}
-        <header className="slotix-glass slotix-hairline slotix-spotlight relative h-[52px] md:h-[57px] shrink-0 border-b border-[#222A2E]/80 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
+        <header className="relative h-14 shrink-0 border-b border-white/[0.07] bg-[#0B1215]/90 px-3 backdrop-blur-md sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
           {/* A hairline sweeps across the header whenever the workspace changes. */}
           <motion.span
             key={`nav-sweep-${activeNav}`}
@@ -898,15 +931,44 @@ export function AppShell({
                 initial={{ opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -5 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="text-sm lg:text-base font-bold text-[#F2F6F8] truncate"
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="min-w-0"
               >
-                {currentDest.title}
+                <span className="block truncate text-[10px] font-medium uppercase tracking-[0.08em] text-[#5C6D75]">
+                  {activeGroupLabel}
+                </span>
+                <span className="block truncate text-sm font-semibold tracking-[-0.02em] text-[#F2F6F8] lg:text-base">
+                  {toSentenceCase(currentDest.label)}
+                </span>
               </motion.div>
             </AnimatePresence>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              title="Switch facility"
+              className="hidden items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#111A1E] px-2.5 py-1.5 text-[11px] font-medium text-[#DCE6E9] hover:border-white/[0.13] slotix-transition cursor-pointer lg:inline-flex"
+            >
+              <Building2 className="h-3.5 w-3.5 text-[#8B9BA3]" />
+              <span className="max-w-[132px] truncate">All facilities</span>
+              <ChevronDown className="h-3 w-3 text-[#5C6D75]" />
+            </button>
+            <span
+              title="Time of the last ANPR telemetry poll"
+              className="hidden items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#111A1E] px-2.5 py-1.5 text-[10.5px] text-[#8B9BA3] sm:inline-flex"
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  lastSync ? 'bg-[#1CD4C6] slotix-live-dot' : 'bg-[#5C6D75]'
+                }`}
+              />
+              <span className="obs-mono tabular-nums">
+                {lastSync ? formatClock(lastSync) : 'No sync'}
+              </span>
+            </span>
             <button
               type="button"
               onClick={toggleDemoSimulation}
@@ -936,7 +998,7 @@ export function AppShell({
               <Search className="h-3.5 w-3.5" />
               <span className="hidden lg:inline">Quick switch</span>
               <kbd className="hidden lg:inline rounded border border-white/[0.08] bg-[#162228] px-1 py-0.5 font-mono text-[9.5px] text-[#5C6D75]">
-                Ctrl K
+                ⌘K
               </kbd>
             </button>
             {authLoading ? (
@@ -979,7 +1041,9 @@ export function AppShell({
         )}
 
         {/* Active Workspace Viewport (padded bottom on mobile to clear bottom bar) */}
-        <div className="relative z-10 flex-1 min-h-0 flex flex-col pb-14 md:pb-0">{children}</div>
+        <main className="relative z-10 flex-1 min-w-0 min-h-0 flex flex-col overflow-x-clip pb-14 md:pb-0">
+          {children}
+        </main>
       </div>
 
       {/* Mobile Bottom Navigation Bar (<768px) */}

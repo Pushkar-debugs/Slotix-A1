@@ -368,7 +368,7 @@ export function CameraLivePreview({
 
   return (
     <div className="space-y-3">
-      <div className="obs-viewfinder aspect-video">
+      <div className="obs-viewfinder aspect-video w-full">
         <div
           className="absolute inset-0"
           style={{
@@ -526,13 +526,19 @@ export function CameraLivePreview({
                 type="button"
                 onClick={() => setViewMode(mode)}
                 aria-pressed={active}
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-1 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#1CD4C6]/15 text-[#1CD4C6]'
-                    : 'text-[#8B9BA3] hover:text-[#F2F6F8]'
+                className={`relative inline-flex items-center gap-1 rounded px-1.5 py-1 text-[9px] font-semibold uppercase tracking-[0.06em] slotix-press cursor-pointer ${
+                  active ? 'text-[#1CD4C6]' : 'text-[#8B9BA3] hover:text-[#F2F6F8]'
                 }`}
               >
-                {mode === 'opencv' && <ScanLine className="h-2.5 w-2.5" />}
+                {active && (
+                  <motion.span
+                    layoutId="camera-view-mode"
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute inset-0 rounded bg-[#1CD4C6]/15"
+                    aria-hidden="true"
+                  />
+                )}
+                {mode === 'opencv' && <ScanLine className="relative h-2.5 w-2.5" />}
                 {mode === 'raw' ? 'Raw RGB' : 'OpenCV'}
               </button>
             );
