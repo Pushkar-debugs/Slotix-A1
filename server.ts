@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import path from 'path';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { verifyAndSyncDatabaseSchema } from './src/db/schemaVerify.ts';
 import { publicRouter } from './src/server/routes/publicRoutes.ts';
 import { localAuthRouter } from './src/server/routes/localAuthRoutes.ts';
@@ -26,6 +26,11 @@ import {
   startAnprWorkerSupervisor,
   stopAnprWorkerSupervisor,
 } from './src/server/anpr/workerSupervisor.ts';
+
+/** True when the app runs as a Vercel serverless function. */
+function isServerlessRuntime() {
+  return process.env.VERCEL === '1';
+}
 
 export async function createSlotixApp() {
   // 1. Validate persistent server secrets at startup (redacted log output only)
@@ -132,8 +137,12 @@ export async function createSlotixApp() {
     return res.status(500).json({ error: 'Internal server error.' });
   });
 
-  // Vite middleware in development, static dist build in production
-  if (process.env.NODE_ENV !== 'production') {
+  // Vite middleware in development, static dist build in production.
+  // On Vercel, the static site is served by the platform, so the function
+  // must not mount Vite or read dist/ from the filesystem.
+  if (isServerlessRuntime()) {
+    // Serve only the API from this handler.
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -149,6 +158,19 @@ export async function createSlotixApp() {
   }
 
   return app;
+}
+
+let slotixAppPromise: Promise<Express> | null = null;
+
+/**
+ * Returns the configured Express app, built once and reused.
+ * Use this from a serverless handler; it never binds a port.
+ */
+export function getSlotixApp(): Promise<Express> {
+  if (!slotixAppPromise) {
+    slotixAppPromise = createSlotixApp();
+  }
+  return slotixAppPromise;
 }
 
 async function startServer() {
@@ -181,7 +203,10 @@ async function startServer() {
 
     // Keep the local Python fast-alpr worker running, and restart it if it
     // exits. Set ANPR_WORKER_AUTOSTART=false to manage it by hand.
-    if (isAnprWorkerAutostartEnabled()) {
+    // Serverless hosts cannot spawn local executables, so skip it there.
+    if (isServerlessRuntime()) {
+      console.log('[ANPR Worker] Skipped on Vercel: the local Python worker cannot run serverless.');
+    } else if (isAnprWorkerAutostartEnabled()) {
       startAnprWorkerSupervisor();
     } else if ((process.env.ANPR_WORKER_ENABLED || '').trim().toLowerCase() === 'true') {
       console.log(

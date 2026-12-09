@@ -72,3 +72,27 @@ npm start
 
 Set `NODE_ENV=production`, run behind a TLS proxy, and keep `HOST=127.0.0.1`
 unless the server must be reachable from other machines.
+
+## 7. Vercel (serverless API)
+
+The same Express app also runs as a Vercel serverless function.
+
+- `api/index.ts` is the function entry. It calls `getSlotixApp()` and never
+  binds a port.
+- `vercel.json` sends `/api/(.*)` to `/api/index.ts` and every other route to
+  the Vite `dist/` single page app.
+- Express serves the API only on Vercel. The platform serves `dist/`.
+- The local Python worker does not start when `VERCEL=1`. Live ANPR needs a
+  worker you host yourself; the worker routes still answer normally.
+
+Set these in the Vercel project settings:
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection URI |
+| `AUTH_SESSION_SECRET` | Session signing |
+| `ANPR_WORKER_TOKEN` | Shared secret for your hosted worker |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Supabase storage, if used |
+
+`npm run dev` and `npm start` did not change. They still start one local
+server, the Vite dev middleware and the supervised worker.
