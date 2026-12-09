@@ -296,11 +296,10 @@ gmp-place-autocomplete {
   animation: slotix-drift 34s ease-in-out infinite alternate-reverse;
 }
 
-/* Sidebar gets a soft vertical wash so it reads as a lit panel, not a flat block. */
+/* Sidebar rail: one flat Obsidian surface with a specular top edge. */
 .slotix-sidebar {
-  background:
-    radial-gradient(120% 42% at 50% 0%, rgba(28, 212, 198, 0.08), transparent 70%),
-    linear-gradient(180deg, #1a1d1f 0%, #111A1E 42%, #14171a 100%);
+  background-color: #111a1e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 /* Frosted surface used by headers and floating controls. */

@@ -9,7 +9,6 @@ import {
   CarFront,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   CreditCard,
   DatabaseBackup,
   GitMerge,
@@ -33,7 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppRole, UserProfile } from '../types/slotix';
-import { ActionButton, SlotixLogo } from './ui/SlotixUI';
+import { SlotixLogo } from './ui/SlotixUI';
 import { useToast } from './Toast';
 import { CommandPalette, PaletteDestination } from './CommandPalette';
 import { useDemoSimulation } from '../context/DemoSimulationContext';
@@ -161,11 +160,41 @@ export function AppShell({
   const { notify } = useToast();
   // Timestamp of the last successful telemetry poll, reported by the workspace.
   const [lastSync, setLastSync] = useState<number | null>(null);
+  // A short border tint confirms a fresh poll without moving any layout.
+  const [syncPulse, setSyncPulse] = useState(false);
+  // Tooltip for a collapsed rail icon. Fixed positioned so the rail cannot clip it.
+  const [railTooltip, setRailTooltip] = useState<{ id: ShellNavId; top: number } | null>(null);
+  // The header border tightens once the content scrolls past 8px.
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    const handler = () => setLastSync(Date.now());
+    const handler = () => {
+      setLastSync(Date.now());
+      setSyncPulse(true);
+    };
     window.addEventListener('slotix:telemetry-sync', handler);
     return () => window.removeEventListener('slotix:telemetry-sync', handler);
+  }, []);
+
+  useEffect(() => {
+    if (!syncPulse) return;
+    const timer = window.setTimeout(() => setSyncPulse(false), 900);
+    return () => window.clearTimeout(timer);
+  }, [syncPulse]);
+
+  // <main> does not own scrolling, so listen in the capture phase and read the
+  // scroll container that actually moved.
+  useEffect(() => {
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      // Scrolling the rail or the drawer must not retune the header border.
+      if (target instanceof HTMLElement && target.closest('aside')) return;
+      const top = target instanceof HTMLElement ? target.scrollTop : window.scrollY;
+      const next = top > 8;
+      setScrolled((prev) => (prev === next ? prev : next));
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', onScroll, true);
   }, []);
 
   // Ctrl+K / ⌘K opens the quick switcher from anywhere in the shell.
@@ -189,7 +218,7 @@ export function AppShell({
 
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth >= 768 && window.innerWidth < 1280) {
+      if (window.innerWidth >= 1024 && window.innerWidth < 1280) {
         setCollapsed(true);
       } else if (window.innerWidth >= 1280) {
         setCollapsed(false);
@@ -537,53 +566,72 @@ export function AppShell({
     nested = false
   ) => {
     const Icon = item.icon;
-            const active = activeNav === item.id;
-        const lock = itemLock(item.id);
-        const activeRail = active && !compact && !nested ? 'slotix-nav-rail' : '';
+    const active = activeNav === item.id;
+    const lock = itemLock(item.id);
+
+    const showRailTip = (element: HTMLElement) => {
+      if (!compact || scope !== 'desktop') return;
+      const rect = element.getBoundingClientRect();
+      setRailTooltip({ id: item.id, top: rect.top + rect.height / 2 });
+    };
 
     return (
-      <button
+      <motion.button
         key={item.id}
         type="button"
-        title={lock ? LOCK_HINTS[lock] : compact ? item.label : undefined}
+        whileTap={{ scale: 0.98 }}
+        title={lock ? LOCK_HINTS[lock] : undefined}
         aria-current={active ? 'page' : undefined}
         aria-disabled={Boolean(lock)}
         onClick={() => (lock ? handleLockedNavigation(lock) : handleNavClick(item.id))}
-        className={`relative w-full flex items-center ${activeRail} ${
-          compact ? 'justify-center px-2' : nested ? 'justify-start px-2.5' : 'justify-start px-3'
-        } gap-2.5 ${
-          nested ? 'py-2 min-h-[38px]' : 'py-2.5 min-h-[42px]'
-        } rounded-xl text-xs font-medium slotix-transition slotix-press whitespace-nowrap cursor-pointer border ${
+        onMouseEnter={(event) => showRailTip(event.currentTarget)}
+        onMouseLeave={() => setRailTooltip(null)}
+        onFocus={(event) => showRailTip(event.currentTarget)}
+        onBlur={() => setRailTooltip(null)}
+        className={`group relative flex w-full items-center overflow-hidden whitespace-nowrap rounded-lg border border-transparent text-xs font-medium slotix-transition cursor-pointer ${
+          compact ? 'h-9 justify-center px-0' : nested ? 'h-9 gap-2.5 px-2.5' : 'h-10 gap-2.5 px-3'
+        } ${
           active
-            ? 'text-[#1CD4C6] border-[#1CD4C6]/40'
+            ? 'text-[#F2F6F8]'
             : lock
-              ? 'bg-transparent text-[#5C6D75] border-transparent'
-              : 'bg-transparent text-[#8B9BA3] border-transparent hover:bg-[#111A1E]/75 hover:text-[#F2F6F8] hover:translate-x-0.5'
+              ? 'text-[#5C6D75]'
+              : 'text-[#8B9BA3] hover:bg-[#162228] hover:text-[#F2F6F8]'
         }`}
       >
         {active && (
           <motion.span
-            layoutId={`slotix-nav-active-${scope}`}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute inset-0 rounded-xl border border-[#1CD4C6]/20 bg-[linear-gradient(90deg,rgba(28,212,198,0.16),rgba(28,212,198,0.03))] shadow-[0_10px_26px_-18px_rgba(28,212,198,0.85)]"
+            layoutId={
+              scope === 'desktop' ? 'slotix-sidebar-active' : 'slotix-sidebar-active-mobile'
+            }
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-0 rounded-lg border border-white/[0.08] bg-[#162228]"
             aria-hidden="true"
-          />
+          >
+            <span className="absolute left-0 top-1/2 h-4 w-[2.5px] -translate-y-1/2 rounded-r-full bg-[#1CD4C6]" />
+          </motion.span>
         )}
         <Icon
-          className={`relative z-10 w-4 h-4 shrink-0 ${
-            active ? 'text-[#1CD4C6]' : 'text-[#8B9BA3]'
+          className={`relative z-10 h-4 w-4 shrink-0 ${
+            active ? 'text-[#1CD4C6]' : 'text-[#8B9BA3] group-hover:text-[#F2F6F8]'
           }`}
         />
-        {!compact && <span className="relative z-10 truncate">{item.label}</span>}
-        {lock && (
+        {!compact && (
+          <motion.span
+            initial={{ opacity: 0, x: -4 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 truncate"
+          >
+            {item.label}
+          </motion.span>
+        )}
+        {lock && !compact && (
           <Lock
             aria-hidden="true"
-            className={`relative z-10 w-3 h-3 shrink-0 text-[#5C6D75] ${
-              compact ? 'absolute top-1 right-1 z-20' : 'ml-auto'
-            }`}
+            className="relative z-10 ml-auto h-3 w-3 shrink-0 text-[#5C6D75]"
           />
         )}
-      </button>
+      </motion.button>
     );
   };
 
@@ -601,7 +649,10 @@ export function AppShell({
       return (
         <React.Fragment key={item.id}>
           {showLabel && (
-            <div className="obs-label px-2.5 pb-0.5 pt-2.5" aria-hidden="true">
+            <div
+              className="px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5C6D75]"
+              aria-hidden="true"
+            >
               {item.section}
             </div>
           )}
@@ -612,65 +663,52 @@ export function AppShell({
   };
 
   const renderNavigation = (compact: boolean, scope: 'desktop' | 'mobile') => (
-    <nav className="flex-1 px-2.5 py-3.5 space-y-3 overflow-y-auto" aria-label="Main navigation">
-      {/* Core Parking Links */}
-      <div className="space-y-1">
+    <nav className="obs-scroll flex-1 overflow-y-auto px-2 py-2.5" aria-label="Main navigation">
+      {/* Core parking links */}
+      <div className="space-y-0.5">
         {primaryItems.map((item) => renderNavButton(item, compact, scope, false))}
       </div>
 
-      {/* Expandable Workspace Groups */}
       {navGroups.map((group) => {
         const GroupIcon = group.icon;
         const isGroupActive = group.items.some((i) => i.id === activeNav);
         const isExpanded = openGroups[group.id];
 
+        // Collapsed rail: every destination stays reachable as an icon, and the
+        // clusters are separated by a short divider instead of a label.
         if (compact) {
-          // In compact tablet icon-rail mode: show group anchor + active group child icons
           return (
-            <div key={group.id} className="pt-2.5 border-t border-[#222A2E]/80 space-y-1">
-              <button
-                type="button"
-                title={`${group.label} — Expand menu`}
-                onClick={() => {
-                  setCollapsed(false);
-                  setOpenGroups((prev) => ({ ...prev, [group.id]: true }));
-                }}
-                className={`w-full flex items-center justify-center px-2 py-2 min-h-[38px] rounded-xl text-xs font-semibold slotix-transition slotix-press cursor-pointer border ${
-                  isGroupActive
-                    ? 'bg-[#111A1E]/70 text-[#1CD4C6] border-[#1CD4C6]/30'
-                    : 'text-[#8B9BA3] border-transparent hover:bg-[#111A1E]/60 hover:text-[#F2F6F8]'
-                }`}
-              >
-                <GroupIcon className="w-4 h-4 shrink-0" />
-              </button>
-
-              {(isGroupActive || group.items.some((item) => itemLock(item.id) !== null)) &&
-                renderGroupChildren(group.items, true, scope, false)}
+            <div key={group.id}>
+              <div className="mx-auto my-2 h-px w-5 bg-white/[0.08]" aria-hidden="true" />
+              <div className="space-y-0.5">
+                {group.items.map((item) => renderNavButton(item, true, scope, true))}
+              </div>
             </div>
           );
         }
 
         return (
-          <div key={group.id} className="pt-2.5 border-t border-[#222A2E]/80 space-y-1">
+          <div key={group.id} className="mt-3">
             <button
               type="button"
               aria-expanded={isExpanded}
               onClick={() => toggleGroup(group.id)}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[38px] rounded-xl text-[11px] font-semibold uppercase tracking-wider slotix-transition cursor-pointer ${
-                isGroupActive
-                  ? 'text-[#1CD4C6] bg-[#111A1E]/45'
-                  : 'text-[#8B9BA3] hover:text-[#F2F6F8] hover:bg-[#111A1E]/40'
+              className={`flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] slotix-transition cursor-pointer ${
+                isGroupActive ? 'text-[#1CD4C6]' : 'text-[#5C6D75] hover:text-[#8B9BA3]'
               }`}
             >
-              <span className="flex items-center gap-2 min-w-0">
-                <GroupIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="flex min-w-0 items-center gap-2">
+                <GroupIcon className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">{group.label}</span>
               </span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                  isExpanded ? 'rotate-0' : '-rotate-90'
-                }`}
-              />
+              <motion.span
+                animate={{ rotate: isExpanded ? 0 : -90 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="shrink-0"
+                aria-hidden="true"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </motion.span>
             </button>
 
             <AnimatePresence initial={false}>
@@ -679,10 +717,10 @@ export function AppShell({
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                   className="overflow-hidden"
                 >
-                  <div className="pl-2.5 ml-2.5 border-l border-[#222A2E]/90 space-y-1 pt-0.5 pb-1">
+                  <div className="space-y-0.5 pt-0.5">
                     {renderGroupChildren(group.items, false, scope, true)}
                   </div>
                 </motion.div>
@@ -694,187 +732,170 @@ export function AppShell({
     </nav>
   );
 
+  const initials = (profile?.fullName ?? '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('');
+
+  /** Bottom account dock: identity, session state and a quiet sign-out. */
+  const renderAccountDock = (compact: boolean) => (
+    <div className="shrink-0 border-t border-white/[0.07] p-2">
+      {profile ? (
+        <div className="rounded-lg border border-white/[0.07] bg-[#111A1E] p-1.5">
+          <div className={`flex items-center gap-2 ${compact ? 'flex-col' : ''}`}>
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/[0.08] bg-[#162228] text-[10px] font-semibold text-[#1CD4C6]">
+              {initials || '?'}
+            </span>
+            {!compact && (
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[11.5px] font-medium text-[#F2F6F8]">
+                  {profile.fullName}
+                </div>
+                <div className="truncate text-[10px] capitalize text-[#5C6D75]">
+                  {effectiveRole.replace('_', ' ')}
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Sign out"
+              title="Sign out"
+              className={`grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#5C6D75] hover:bg-[#1C2A31] hover:text-rose-300 slotix-transition cursor-pointer ${
+                compact ? 'h-6 w-6' : ''
+              }`}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {!compact && (
+            <div className="mt-1.5 flex items-center gap-1.5 border-t border-white/[0.07] px-0.5 pt-1.5 text-[10px] text-[#5C6D75]">
+              <span className="h-1 w-1 rounded-full bg-[#1CD4C6]" aria-hidden="true" />
+              Session active
+            </div>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpenAuthModal}
+          title="Sign in"
+          className={`flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-[#1CD4C6] text-xs font-medium text-[#071316] hover:bg-[#19C4B7] slotix-press cursor-pointer ${
+            compact ? 'px-0' : 'px-3'
+          }`}
+        >
+          <LogIn className="h-4 w-4 shrink-0" />
+          {!compact && <span>Sign in</span>}
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex bg-[#0B1215] text-[#F2F6F8] overflow-x-clip">
       {/* Single Consolidated Primary Vertical Sidebar (Desktop & Tablet) */}
-      <aside
-        className={`slotix-sidebar hidden md:flex flex-col shrink-0 border-r border-[#222A2E] sticky top-0 h-screen z-40 transition-[width] duration-200 ease-out ${
-          collapsed ? 'w-[72px]' : 'w-[236px]'
-        }`}
+      <motion.aside
+        initial={false}
+        animate={{ width: collapsed ? 68 : 240 }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        className="slotix-sidebar sticky top-0 z-40 hidden h-screen shrink-0 flex-col overflow-hidden border-r border-white/[0.07] lg:flex"
       >
-        {/* Brand Header */}
+        {/* Brand slot — same 56px height as the header hairline */}
         <div
-          className={`h-[57px] px-3.5 border-b border-[#222A2E] flex items-center ${
-            collapsed ? 'justify-center' : 'justify-between'
-          } gap-2 shrink-0`}
+          className={`flex h-14 shrink-0 items-center border-b border-white/[0.07] ${
+            collapsed ? 'justify-center gap-1 px-1.5' : 'justify-between gap-2 px-3'
+          }`}
         >
           <button
             type="button"
             onClick={() => handleNavClick('book_parking')}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
-            aria-label="Slotix AI Home"
+            className="flex min-w-0 items-center gap-2.5 rounded-lg cursor-pointer"
+            aria-label="Slotix AI home"
           >
-            <span className="slotix-logo-glow shrink-0">
-              <SlotixLogo className="w-8 h-8 shrink-0" />
-            </span>
+            <SlotixLogo className={`shrink-0 ${collapsed ? 'h-6 w-6' : 'h-7 w-7'}`} />
             {!collapsed && (
-              <div className="text-left">
-                <span className="text-base font-extrabold tracking-tight text-[#F2F6F8] block leading-none">
-                  Slotix <span className="slotix-text-gradient">AI</span>
-                </span>
-              </div>
+              <motion.span
+                initial={{ opacity: 0, x: -4 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="whitespace-nowrap text-[15px] font-semibold tracking-[-0.01em] text-[#F2F6F8]"
+              >
+                Slotix <span className="text-[#1CD4C6]">AI</span>
+              </motion.span>
             )}
           </button>
 
-          {!collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar"
-              className="p-1.5 rounded-lg text-[#8B9BA3] hover:text-[#F2F6F8] hover:bg-[#162228] slotix-transition cursor-pointer"
+          <motion.button
+            type="button"
+            onClick={() => setCollapsed((prev) => !prev)}
+            whileTap={{ scale: 0.94 }}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-white/[0.07] text-[#8B9BA3] hover:bg-[#162228] hover:text-[#F2F6F8] slotix-transition cursor-pointer"
+          >
+            <motion.span
+              animate={{ rotate: collapsed ? 180 : 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="grid place-items-center"
+              aria-hidden="true"
             >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          )}
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </motion.span>
+          </motion.button>
         </div>
 
         {/* Consolidated Navigation */}
         {renderNavigation(collapsed, 'desktop')}
 
-        {/* Sidebar Footer: Account & Expand Toggle */}
-        <div className="p-2.5 border-t border-[#222A2E] space-y-2 shrink-0">
-          {collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-              className="w-full flex items-center justify-center py-2 rounded-xl text-[#8B9BA3] hover:text-[#F2F6F8] hover:bg-[#162228] slotix-transition cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          )}
+        {renderAccountDock(collapsed)}
+      </motion.aside>
 
-          {profile ? (
-            <div
-              className={`rounded-xl bg-[#111A1E] border border-[#222A2E] ${
-                collapsed ? 'p-2 flex flex-col items-center gap-2' : 'p-2.5 space-y-2'
-              }`}
-            >
-              {!collapsed && (
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#F2F6F8] truncate">
-                    {profile.fullName}
-                  </div>
-                  <div className="text-[11px] text-[#8B9BA3] capitalize truncate">
-                    {effectiveRole.replace('_', ' ')}
-                  </div>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={onLogout}
-                title="Sign Out"
-                className={`w-full flex items-center justify-center gap-2 rounded-lg bg-[#162228] hover:bg-rose-500/20 hover:text-rose-300 border border-[#32383B] hover:border-rose-500/40 text-xs font-medium text-[#F2F6F8] slotix-transition slotix-press cursor-pointer ${
-                  collapsed ? 'p-2' : 'py-1.5 px-2.5'
-                }`}
-              >
-                <LogOut className="w-3.5 h-3.5 shrink-0" />
-                {!collapsed && <span>Sign Out</span>}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenAuthModal}
-              title="Sign In"
-              className={`w-full flex items-center justify-center gap-2 rounded-xl bg-[#1CD4C6] hover:bg-[#15B8AB] text-[#0B1215] font-bold text-xs slotix-transition slotix-press cursor-pointer ${
-                collapsed ? 'p-2.5' : 'py-2.5 px-3'
-              }`}
-            >
-              <LogIn className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>Sign In</span>}
-            </button>
-          )}
-        </div>
-      </aside>
-
-      {/* Mobile Slide-Over Sidebar Drawer (Animated) */}
+      {/* Conditional slide-over drawer for tablet and mobile (<1024px) */}
       <AnimatePresence>
         {mobileMenuOpen && (
-          <div className="md:hidden fixed inset-0 z-50 flex">
+          <div className="fixed inset-0 z-50 flex lg:hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
-              className="fixed inset-0 bg-[#0B1215]/80 backdrop-blur-sm"
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm"
               onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
             />
             <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation"
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative w-72 max-w-[85vw] bg-[#111A1E] border-r border-[#222A2E] flex flex-col h-full z-10 shadow-2xl"
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 flex h-full w-[272px] max-w-[85vw] flex-col border-r border-white/[0.07] bg-[#111A1E]"
             >
-              <div className="h-[52px] px-4 border-b border-[#222A2E] flex items-center justify-between shrink-0">
+              <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.07] px-3">
                 <div className="flex items-center gap-2.5">
-                  <SlotixLogo className="w-7 h-7" />
-                  <span className="text-base font-extrabold text-[#F2F6F8]">
-                    Slotix <span className="slotix-text-gradient">AI</span>
+                  <SlotixLogo className="h-7 w-7" />
+                  <span className="text-[15px] font-semibold text-[#F2F6F8]">
+                    Slotix <span className="text-[#1CD4C6]">AI</span>
                   </span>
                 </div>
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.94 }}
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Close navigation menu"
-                  className="p-2 rounded-lg text-[#8B9BA3] hover:text-[#F2F6F8] hover:bg-[#162228] cursor-pointer"
+                  className="grid h-8 w-8 place-items-center rounded-lg text-[#8B9BA3] hover:bg-[#162228] hover:text-[#F2F6F8] cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
-                </button>
+                  <X className="h-4 w-4" />
+                </motion.button>
               </div>
 
               {renderNavigation(false, 'mobile')}
 
-              <div className="p-3 border-t border-[#222A2E] shrink-0">
-                {profile ? (
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-semibold text-[#F2F6F8] truncate">
-                      {profile.fullName}
-                    </div>
-                    <div className="text-[11px] text-[#8B9BA3] capitalize">
-                      {effectiveRole.replace('_', ' ')}
-                    </div>
-                    <ActionButton
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        onLogout();
-                      }}
-                      className="w-full"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Sign Out
-                    </ActionButton>
-                  </div>
-                ) : (
-                  <ActionButton
-                    variant="primary"
-                    size="md"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      onOpenAuthModal();
-                    }}
-                    className="w-full"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    Sign In
-                  </ActionButton>
-                )}
-              </div>
+              {renderAccountDock(false)}
             </motion.aside>
           </div>
         )}
@@ -901,63 +922,64 @@ export function AppShell({
           </div>
         )}
 
-        {/* Consistent Top Header (52px on mobile, 57px on md+) */}
-        <header className="relative h-14 shrink-0 border-b border-white/[0.07] bg-[#0B1215]/90 px-3 backdrop-blur-md sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
-          {/* A hairline sweeps across the header whenever the workspace changes. */}
-          <motion.span
-            key={`nav-sweep-${activeNav}`}
-            initial={{ scaleX: 0, opacity: 0.9 }}
-            animate={{ scaleX: 1, opacity: 0 }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left bg-[linear-gradient(90deg,#1CD4C6,#5CC9DE,transparent)]"
-          />
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
+        {/* Sticky 56px telemetry bar */}
+        <header
+          className={`sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-[#0B1215]/88 px-3 backdrop-blur-md transition-colors duration-200 sm:gap-4 sm:px-4 lg:px-6 ${
+            scrolled ? 'border-white/[0.11]' : 'border-white/[0.07]'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.95 }}
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="md:hidden p-2 -ml-1 rounded-lg text-[#8B9BA3] hover:text-[#F2F6F8] hover:bg-[#162228] cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#8B9BA3] hover:bg-[#162228] hover:text-[#F2F6F8] cursor-pointer lg:hidden"
             >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2 md:hidden shrink-0">
-              <SlotixLogo className="w-7 h-7" />
+              <Menu className="h-5 w-5" />
+            </motion.button>
+            <div className="flex shrink-0 items-center gap-2 lg:hidden">
+              <SlotixLogo className="h-7 w-7" />
             </div>
             <AnimatePresence mode="wait" initial={false}>
               {/* Breadcrumb, not a heading: each page renders the single <h1>. */}
               <motion.div
                 key={activeNav}
-                initial={{ opacity: 0, y: 5 }}
+                initial={{ opacity: 0, y: 3 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="min-w-0"
+                exit={{ opacity: 0, y: -3 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="flex min-w-0 items-center gap-1.5"
               >
-                <span className="block truncate text-[10px] font-medium uppercase tracking-[0.08em] text-[#5C6D75]">
+                <span className="hidden truncate text-[11px] text-[#5C6D75] sm:block">
                   {activeGroupLabel}
                 </span>
-                <span className="block truncate text-sm font-semibold tracking-[-0.02em] text-[#F2F6F8] lg:text-base">
+                <span className="hidden text-[11px] text-[#5C6D75] sm:block" aria-hidden="true">
+                  /
+                </span>
+                <span className="truncate text-sm font-semibold tracking-[-0.02em] text-[#F2F6F8]">
                   {toSentenceCase(currentDest.label)}
                 </span>
               </motion.div>
             </AnimatePresence>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               title="Switch facility"
-              className="hidden items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#111A1E] px-2.5 py-1.5 text-[11px] font-medium text-[#DCE6E9] hover:border-white/[0.13] slotix-transition cursor-pointer lg:inline-flex"
+              className="hidden h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#111A1E] px-2.5 text-[11px] font-medium text-[#DCE6E9] hover:border-white/[0.15] slotix-transition cursor-pointer xl:inline-flex"
             >
               <Building2 className="h-3.5 w-3.5 text-[#8B9BA3]" />
-              <span className="max-w-[132px] truncate">All facilities</span>
+              <span className="max-w-[160px] truncate">All facilities</span>
               <ChevronDown className="h-3 w-3 text-[#5C6D75]" />
             </button>
             <span
               title="Time of the last ANPR telemetry poll"
-              className="hidden items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#111A1E] px-2.5 py-1.5 text-[10.5px] text-[#8B9BA3] sm:inline-flex"
+              className={`hidden h-8 items-center gap-1.5 rounded-lg border bg-[#111A1E] px-2.5 text-[10.5px] text-[#8B9BA3] transition-colors duration-300 sm:inline-flex ${
+                syncPulse ? 'border-[rgba(28,212,198,0.35)]' : 'border-white/[0.08]'
+              }`}
             >
               <span
                 aria-hidden="true"
@@ -975,10 +997,10 @@ export function AppShell({
               aria-pressed={demoEnabled}
               aria-label="Toggle demo simulation"
               title="Demo simulation: emits sample FastALPR reads so a live demo never shows an empty feed."
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 sm:py-1.5 text-[11px] font-medium slotix-transition cursor-pointer ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium slotix-transition cursor-pointer ${
                 demoEnabled
                   ? 'border-[#1CD4C6]/40 bg-[#1CD4C6]/10 text-[#1CD4C6]'
-                  : 'border-[#222A2E] bg-[#111A1E] text-[#8B9BA3] hover:text-[#F2F6F8]'
+                  : 'border-white/[0.08] bg-[#111A1E] text-[#8B9BA3] hover:border-white/[0.15] hover:text-[#F2F6F8]'
               }`}
             >
               <span
@@ -987,22 +1009,23 @@ export function AppShell({
                 }`}
                 aria-hidden="true"
               />
-              <span className="hidden sm:inline">{demoEnabled ? 'Demo ON' : 'Demo'}</span>
+              <span className="hidden sm:inline">{demoEnabled ? 'Demo on' : 'Demo'}</span>
             </button>
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.98 }}
               onClick={() => setPaletteOpen(true)}
               aria-label="Open quick switcher"
-              className="inline-flex items-center gap-2 rounded-lg border border-[#222A2E] bg-[#111A1E] px-2.5 py-2 sm:py-1.5 text-[11px] text-[#8B9BA3] hover:border-[#32383B] hover:text-[#F2F6F8] obs-interactive cursor-pointer"
+              className="inline-flex h-8 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111A1E] px-2.5 text-[11px] text-[#8B9BA3] hover:border-white/[0.15] hover:text-[#F2F6F8] slotix-transition cursor-pointer"
             >
               <Search className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Quick switch</span>
-              <kbd className="hidden lg:inline rounded border border-white/[0.08] bg-[#162228] px-1 py-0.5 font-mono text-[9.5px] text-[#5C6D75]">
+              <span className="hidden md:inline">Jump to…</span>
+              <kbd className="hidden rounded border border-white/[0.08] bg-[#162228] px-1 py-0.5 font-mono text-[9.5px] text-[#5C6D75] md:inline">
                 ⌘K
               </kbd>
-            </button>
+            </motion.button>
             {authLoading ? (
-              <span className="text-xs text-[#8B9BA3] whitespace-nowrap">Checking session...</span>
+              <span className="whitespace-nowrap text-xs text-[#8B9BA3]">Checking session...</span>
             ) : profile ? (
               <>
                 {profile.role === 'admin' && (
@@ -1010,7 +1033,7 @@ export function AppShell({
                     aria-label="Preview Role Workspace"
                     value={effectiveRole}
                     onChange={(e) => onSwitchAdminRole(e.target.value as AppRole)}
-                    className="rounded-lg bg-[#111A1E] border border-[#222A2E] px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs text-[#1CD4C6] font-medium cursor-pointer max-w-[136px] sm:max-w-none"
+                    className="h-8 max-w-[136px] cursor-pointer rounded-lg border border-white/[0.08] bg-[#111A1E] px-2 text-[11px] font-medium text-[#1CD4C6] sm:max-w-none"
                   >
                     <option value="admin">Admin workspace</option>
                     <option value="parking_manager">Manager workspace</option>
@@ -1020,16 +1043,22 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => handleNavClick('profile')}
-                  className="hidden sm:inline-flex items-center gap-2 rounded-lg bg-[#111A1E] hover:bg-[#162228] border border-[#222A2E] px-3 py-1.5 text-xs font-medium text-[#F2F6F8] slotix-transition cursor-pointer whitespace-nowrap"
+                  className="hidden h-8 items-center gap-2 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#111A1E] px-2.5 text-xs font-medium text-[#F2F6F8] hover:bg-[#162228] slotix-transition cursor-pointer sm:inline-flex"
                 >
-                  <UserCircle2 className="w-3.5 h-3.5 text-[#1CD4C6]" />
+                  <UserCircle2 className="h-3.5 w-3.5 text-[#1CD4C6]" />
                   <span className="max-w-[140px] truncate">{profile.fullName}</span>
                 </button>
               </>
             ) : (
-              <ActionButton variant="primary" size="sm" onClick={onOpenAuthModal}>
-                Sign In
-              </ActionButton>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                onClick={onOpenAuthModal}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1CD4C6] px-3 text-xs font-medium text-[#071316] hover:bg-[#19C4B7] cursor-pointer"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign in
+              </motion.button>
             )}
           </div>
         </header>
@@ -1096,6 +1125,24 @@ export function AppShell({
           )}
         </button>
       </nav>
+
+      {/* Collapsed rail tooltip: fixed, so the scrolling nav cannot clip it. */}
+      <AnimatePresence>
+        {railTooltip && (
+          <motion.span
+            key={`rail-tip-${railTooltip.id}`}
+            initial={{ opacity: 0, x: -4 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+            style={{ top: railTooltip.top, left: 76 }}
+            className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-md border border-white/[0.1] bg-[#162228] px-2.5 py-1.5 text-xs text-[#F2F6F8]"
+            role="tooltip"
+          >
+            {allDestinations.find((d) => d.id === railTooltip.id)?.label ?? ''}
+          </motion.span>
+        )}
+      </AnimatePresence>
 
       <CommandPalette
         open={paletteOpen}
