@@ -58,6 +58,7 @@ import {
   ManagerRequestsPanel,
 } from './ManagerOpsPanels';
 import { VideoInfoPanel } from './VideoInfoPanel';
+import { ReportsAnalyticsView } from '../reports/ReportsAnalyticsView';
 import {
   ManagerAnalyticsSnapshot,
   ManagerConflictRow,
@@ -1840,6 +1841,11 @@ export function ManagerWorkspace({
         {/* 5. REPORTS & ANALYTICS */}
         {section === 'reports' && (
           <div className="space-y-6">
+            <ReportsAnalyticsView
+              locations={assignedLocations.map((l) => ({ id: l.id, name: l.name, code: l.code }))}
+            />
+
+            <h2 className="pt-2 text-sm font-semibold text-[#F2F6F8]">Operational reports</h2>
             <form onSubmit={handleCreateReport} className="rounded-xl bg-[#111A1E] border border-[#222A2E] p-4 space-y-3">
               <h3 className="text-xs font-semibold text-[#F2F6F8]">Create Operational Report</h3>
               <div className="grid grid-cols-2 gap-3">

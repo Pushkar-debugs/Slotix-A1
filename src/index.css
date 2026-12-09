@@ -1265,3 +1265,46 @@ main table tbody tr {
 .slotix-chip {
   color: var(--obs-text-secondary);
 }
+
+/* --------------------------------------------------------------------------
+   Reports & Analytics print styles
+   Chrome is hidden, colours are kept so the dark charts stay legible in PDF.
+   -------------------------------------------------------------------------- */
+@media print {
+  .slotix-print-hide,
+  .slotix-sidebar,
+  .slotix-no-print,
+  nav[aria-label='Mobile quick navigation'],
+  [role='dialog'] {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #0b1215 !important;
+  }
+
+  .reports-print,
+  .reports-print * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .reports-print {
+    max-width: none !important;
+  }
+
+  .reports-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+  }
+
+  .reports-print .grid {
+    gap: 8px !important;
+  }
+
+  @page {
+    margin: 10mm;
+  }
+}
